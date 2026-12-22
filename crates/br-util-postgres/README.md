@@ -81,16 +81,16 @@ equals the host extracted from the URL, exactly:
 
 | Item | Role |
 |---|---|
-| `init_pool(url) -> PgPool` | Long-lived runtime pool: at most 10 connections (override with `DATABASE_POOL_MAX_CONNECTIONS`), at least 2, idle timeout 60 s, acquire timeout 8 s. Validates TLS before connecting. **Does not run migrations.** |
+| `init_pool(url) -> PgPool` | Long-lived runtime pool: at most 10 connections (override with `DATABASE_POOL_MAX_CONNECTIONS`), 2 kept open when possible, idle timeout 60 s, acquire timeout 8 s. Validates TLS before connecting. **Does not run migrations.** |
 | `init_migration_pool() -> PgPool` | Short-lived owner pool (max 2). Reads `DATABASE_URL_OWNER` (falls back to `DATABASE_URL`). Use to run migrations, then drop before creating the app pool. |
 | `validate_database_tls(url)` | Standalone TLS validator. `sslmode` is resolved by sqlx itself (single source of truth: `sslmode`/`ssl-mode` alias, case-insensitive, last value wins); the host is judged from the URL **authority** only (credentials, path, query and fragment never contribute to it), with the same URL parser as the driver but without the driver's absent-host defaults (`PGHOSTADDR`, `PGHOST`, a local socket directory, `localhost`); a DSN whose scheme is not `postgres`/`postgresql`, that cannot be parsed (by the URL parser or by sqlx itself, loopback hosts included), or whose authority has no explicit host is a `PostgresError::Config` before any trust decision, never loopback; IPv6 hosts compare in canonical lower-case form, `::1` for `[0:0:0:0:0:0:0:1]`; and a URL that overrides the target via a `host=`/`hostaddr=` query parameter is rejected outright (the validator cannot vouch for a host it does not judge). Loopback and `TRUSTED_NETWORK_HOSTS` entries (hosts on a trusted network segment, e.g. an intra-namespace CNPG database) are always allowed; every other remote host must carry `sslmode=require/verify-ca/verify-full` — unconditionally, with no escape hatch. Validation only — the bundled rustls backend is what lets such a connection actually complete. |
 
 ### Pool sizing
 
 `init_pool` reads `DATABASE_POOL_MAX_CONNECTIONS` once, when it builds the pool.
-An absent variable gives 10. A value must be an unsigned integer of at least 2,
-with no surrounding space; anything else, the empty string included, is a
-`PostgresError::Config` and no connection is opened. `init_migration_pool` does
+An absent variable gives 10. A value must be an integer from 2 to 1000, written
+with digits only, with no sign and no surrounding space; anything else, the empty
+string included, is a `PostgresError::Config` and no connection is opened. `init_migration_pool` does
 not read it.
 
 The idle timeout closes a connection only when **nothing used it** for 60 s. The
@@ -102,10 +102,13 @@ per 60 s. The maximum is the only bound that always holds. The other way a busy
 pool loses surplus connections is the sqlx default maximum lifetime of 30 minutes:
 a closed connection above the minimum is reopened only when there is demand.
 
-When the idle timeout does apply, a connection is closed between about one and two
-periods of 60 s after its last use. To keep the minimum, sqlx closes and reopens
-it, so a quiet pool reconnects its 2 connections about once every one to two
-periods.
+When the idle timeout does apply, the closing is not immediate: sqlx checks the
+pool once per period of 60 s, and a connection is usually closed one to two periods
+after its last use, sometimes later. sqlx closes the expired connections first and
+then reopens up to the minimum, so a quiet pool reconnects its 2 connections every
+few minutes. The minimum is an effort, not a guarantee: when the reopening fails
+(the server refuses the connection), the pool can fall to 0 and stays there until
+the next request opens a connection.
 
 Size the maximum for the service. A task that holds one connection and asks the
 same pool for a second one (a transaction open while another helper reads through
@@ -118,6 +121,7 @@ process, such as a `PgListener`, permanently uses one of the maximum.
 | Maximum 10 by default | Many service processes usually share one Postgres server and its connection limit, so the per-process ceiling must stay small. |
 | Minimum 2 | A quiet service keeps a warm connection for the next request and one spare. |
 | Idle timeout 60 s | A pool that goes quiet after a burst gives its connections back in minutes, not after the sqlx default of 10 minutes. |
+| Largest accepted maximum 1000 | sqlx reserves memory for the maximum when it builds the pool, so a mistyped huge value would kill the process instead of giving an error. |
 | Acquire timeout 8 s | A starved pool fails the request with an error instead of hanging. |
 | Only the maximum is configurable | It is the number that depends on the service's concurrency. |
 
@@ -209,7 +213,7 @@ uses).
 |---|---|---|
 | `DATABASE_URL` | `br_util_boot::env::DATABASE_URL` | App runtime pool URL: the service reads it (`BootEnv::database_url`) and passes it to `init_pool`. |
 | `DATABASE_URL_OWNER` | `br_util_postgres::env::DATABASE_URL_OWNER` | Migration pool URL (falls back to `DATABASE_URL`). |
-| `DATABASE_POOL_MAX_CONNECTIONS` | `br_util_postgres::env::DATABASE_POOL_MAX_CONNECTIONS` | Maximum size of the `init_pool` pool. Absent: 10. At least 2. See *Pool sizing*. |
+| `DATABASE_POOL_MAX_CONNECTIONS` | `br_util_postgres::env::DATABASE_POOL_MAX_CONNECTIONS` | Maximum size of the `init_pool` pool. Absent: 10. From 2 to 1000. See *Pool sizing*. |
 | `TRUSTED_NETWORK_HOSTS` | `br_util_postgres::env::TRUSTED_NETWORK_HOSTS` | Comma-separated hostnames on a trusted network segment, exempted from the remote-TLS requirement. Use to declare a DB host that the service reaches over plaintext because the segment is trusted — e.g. an intra-namespace CloudNativePG database behind a default-deny `NetworkPolicy`. A deliberate, per-host opt-out, not a blanket bypass — and the **only** way to reach a remote host without TLS. The legacy `TRUSTED_HOSTS` name is **no longer read** — use this name only. |
 
 ## Two-role startup recipe

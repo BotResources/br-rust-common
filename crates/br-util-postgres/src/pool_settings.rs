@@ -8,6 +8,7 @@ use crate::error::PostgresError;
 
 const MIN_CONNECTIONS: u32 = 2;
 const DEFAULT_MAX_CONNECTIONS: u32 = 10;
+const LARGEST_MAX_CONNECTIONS: u32 = 1000;
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(8);
 
@@ -23,11 +24,7 @@ impl PoolSettings {
         let max_connections = match lookup(DATABASE_POOL_MAX_CONNECTIONS) {
             Err(VarError::NotPresent) => DEFAULT_MAX_CONNECTIONS,
             Err(VarError::NotUnicode(value)) => return Err(refused(&value)),
-            Ok(value) => value
-                .parse::<u32>()
-                .ok()
-                .filter(|max| *max >= MIN_CONNECTIONS)
-                .ok_or_else(|| refused(value.as_ref()))?,
+            Ok(value) => parse_maximum(&value).ok_or_else(|| refused(value.as_ref()))?,
         };
         Ok(Self {
             max_connections,
@@ -44,9 +41,19 @@ impl PoolSettings {
     }
 }
 
+fn parse_maximum(value: &str) -> Option<u32> {
+    if !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    value
+        .parse()
+        .ok()
+        .filter(|max| (MIN_CONNECTIONS..=LARGEST_MAX_CONNECTIONS).contains(max))
+}
+
 fn refused(value: &std::ffi::OsStr) -> PostgresError {
     PostgresError::Config(format!(
-        "{DATABASE_POOL_MAX_CONNECTIONS} must be an integer of at least {MIN_CONNECTIONS}, got {value:?}"
+        "{DATABASE_POOL_MAX_CONNECTIONS} must be an integer from {MIN_CONNECTIONS} to {LARGEST_MAX_CONNECTIONS}, digits only, got {value:?}"
     ))
 }
 

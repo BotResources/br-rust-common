@@ -9,6 +9,10 @@ form to decide whether a version ships.
 
 ## Unreleased
 
+### Changed
+
+- Builds against `br-util-postgres` 0.2.0, so the pool of `connect_pool` holds at most 10 connections instead of 20, closes connections unused for 60 s, and reads `DATABASE_POOL_MAX_CONNECTIONS`.
+
 ## 0.1.1
 
 ### Fixed

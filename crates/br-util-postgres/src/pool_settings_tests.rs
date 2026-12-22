@@ -24,8 +24,8 @@ fn an_absent_variable_gives_the_defaults() {
 }
 
 #[test]
-fn the_variable_sets_the_maximum_from_the_minimum_up() {
-    for (value, expected) in [("2", 2), ("3", 3), ("40", 40)] {
+fn the_variable_sets_the_maximum_over_the_whole_range() {
+    for (value, expected) in [("2", 2), ("3", 3), ("40", 40), ("1000", 1000)] {
         let settings = resolve_value(value).expect("accepted value");
 
         assert_eq!(settings.options().get_max_connections(), expected);
@@ -53,6 +53,9 @@ fn a_refused_value_is_a_config_error_and_never_the_default() {
         "0",
         "1",
         "-5",
+        "+5",
+        "1001",
+        "4294967295",
         "2.5",
         "ten",
         "4294967296",

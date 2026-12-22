@@ -19,7 +19,7 @@ form to decide whether a version ships.
 
 ### Added
 
-- `env::DATABASE_POOL_MAX_CONNECTIONS`: the environment variable that sets the maximum of the `init_pool` pool, an unsigned integer of at least 2. Any other value is refused at start.
+- `env::DATABASE_POOL_MAX_CONNECTIONS`: the environment variable that sets the maximum of the `init_pool` pool, an integer from 2 to 1000, digits only. Any other value is refused at start.
 
 ### Fixed
 

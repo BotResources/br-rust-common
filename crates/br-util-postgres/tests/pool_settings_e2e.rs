@@ -5,6 +5,9 @@ use br_util_postgres::env::DATABASE_POOL_MAX_CONNECTIONS;
 use br_util_postgres::{PostgresError, init_pool};
 
 const PROBE: &str = "BR_TEST_POOL_PROBE";
+const PROBE_URL: &str = "BR_TEST_POOL_PROBE_URL";
+const UNREACHABLE: &str = "postgres://nobody@127.0.0.1:1/none";
+const REMOTE_WITHOUT_TLS: &str = "postgres://nobody@db.example.com/none";
 
 #[tokio::test]
 #[ignore = "helper process of the tests below; does nothing on its own"]
@@ -12,7 +15,8 @@ async fn pool_probe() {
     if std::env::var_os(PROBE).is_none() {
         return;
     }
-    match init_pool(&require_test_db_url()).await {
+    let url = std::env::var(PROBE_URL).unwrap_or_else(|_| require_test_db_url());
+    match init_pool(&url).await {
         Ok(pool) => println!("probe-max={};", pool.options().get_max_connections()),
         Err(PostgresError::Config(message)) => println!("probe-config={message};"),
         Err(other) => panic!("unexpected error: {other}"),
@@ -20,11 +24,19 @@ async fn pool_probe() {
 }
 
 fn probe(value: Option<&str>) -> String {
+    probe_on(None, value)
+}
+
+fn probe_on(url: Option<&str>, value: Option<&str>) -> String {
     let mut command = Command::new(std::env::current_exe().expect("test binary path"));
     command
         .args(["--exact", "pool_probe", "--ignored", "--nocapture"])
         .env(PROBE, "1")
+        .env_remove(PROBE_URL)
         .env_remove(DATABASE_POOL_MAX_CONNECTIONS);
+    if let Some(url) = url {
+        command.env(PROBE_URL, url);
+    }
     if let Some(value) = value {
         command.env(DATABASE_POOL_MAX_CONNECTIONS, value);
     }
@@ -53,7 +65,7 @@ fn init_pool_takes_its_maximum_from_the_environment() {
 #[test]
 #[ignore = "requires TEST_DATABASE_URL pointing at a PG 16+"]
 fn init_pool_refuses_to_start_on_a_value_it_cannot_honour() {
-    for value in ["", "0", "1", "many"] {
+    for value in ["", "0", "1", "1001", "many"] {
         let stdout = probe(Some(value));
 
         assert!(
@@ -61,4 +73,23 @@ fn init_pool_refuses_to_start_on_a_value_it_cannot_honour() {
             "{value:?}: {stdout}"
         );
     }
+}
+
+#[test]
+fn a_refused_value_is_reported_before_any_connection() {
+    let stdout = probe_on(Some(UNREACHABLE), Some("0"));
+
+    assert!(
+        stdout.contains("probe-config=DATABASE_POOL_MAX_CONNECTIONS"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn the_tls_rule_is_applied_before_the_pool_size() {
+    let stdout = probe_on(Some(REMOTE_WITHOUT_TLS), Some("0"));
+
+    assert!(stdout.contains("probe-config="), "{stdout}");
+    assert!(stdout.contains("TRUSTED_NETWORK_HOSTS"), "{stdout}");
+    assert!(!stdout.contains(DATABASE_POOL_MAX_CONNECTIONS), "{stdout}");
 }
