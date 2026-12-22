@@ -9,6 +9,22 @@ form to decide whether a version ships.
 
 ## Unreleased
 
+## 0.2.0
+
+### Changed
+
+- **`init_pool` holds at most 10 connections instead of 20.** The minimum (2) and the acquire timeout (8 s) are unchanged. A service that needs more sets `DATABASE_POOL_MAX_CONNECTIONS`. Check this before upgrading a service that holds one connection while it asks the pool for a second one, or that keeps connections for the life of the process.
+- **`init_pool` sets an idle timeout of 60 s** (the sqlx default is 10 minutes). It closes only connections that nothing used for that long. Idle connections are handed out in turn, so a pool that keeps receiving traffic, even light, can stay at its current size; see *Pool sizing* in the README.
+- `init_pool` can now return `PostgresError::Config` for an invalid `DATABASE_POOL_MAX_CONNECTIONS`. Its signature is unchanged, and `init_migration_pool` is unchanged.
+
+### Added
+
+- `env::DATABASE_POOL_MAX_CONNECTIONS`: the environment variable that sets the maximum of the `init_pool` pool, an unsigned integer of at least 2. Any other value is refused at start.
+
+### Fixed
+
+- The README said that `init_pool` connects lazily. It opens its connections before it returns.
+
 ## 0.1.1
 
 ### Changed

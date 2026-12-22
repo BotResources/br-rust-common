@@ -10,6 +10,7 @@ mod grant;
 mod migrations;
 mod net;
 mod pool;
+mod pool_settings;
 mod role;
 mod role_password;
 mod tls;

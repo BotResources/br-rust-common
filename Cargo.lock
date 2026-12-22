@@ -406,7 +406,7 @@ dependencies = [
  "br-test-support",
  "br-util-axum-readiness",
  "br-util-nats-fabric",
- "br-util-postgres",
+ "br-util-postgres 0.2.0",
  "chrono",
  "futures-util",
  "serde",
@@ -436,7 +436,7 @@ dependencies = [
  "br-util-axum-readiness",
  "br-util-boot",
  "br-util-observability",
- "br-util-postgres",
+ "br-util-postgres 0.2.0",
  "serde_json",
 ]
 
@@ -508,7 +508,7 @@ dependencies = [
  "br-core-directory",
  "br-test-support",
  "br-util-nats-fabric",
- "br-util-postgres",
+ "br-util-postgres 0.1.1",
  "serde_json",
  "sqlx",
  "thiserror 2.0.18",
@@ -572,6 +572,19 @@ dependencies = [
 [[package]]
 name = "br-util-postgres"
 version = "0.1.1"
+source = "git+https://github.com/BotResources/br-rust-common?tag=br-util-postgres%2Fv0.1.1#49a488782d450c2cd6acbdd8f2eb6bbadb1753af"
+dependencies = [
+ "br-util-boot",
+ "postgres-protocol",
+ "sqlx",
+ "thiserror 2.0.18",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "br-util-postgres"
+version = "0.2.0"
 dependencies = [
  "br-test-support",
  "br-util-boot",
