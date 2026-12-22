@@ -406,7 +406,7 @@ dependencies = [
  "br-test-support",
  "br-util-axum-readiness",
  "br-util-nats-fabric",
- "br-util-postgres 0.2.0",
+ "br-util-postgres",
  "chrono",
  "futures-util",
  "serde",
@@ -436,7 +436,7 @@ dependencies = [
  "br-util-axum-readiness",
  "br-util-boot",
  "br-util-observability",
- "br-util-postgres 0.2.0",
+ "br-util-postgres",
  "serde_json",
 ]
 
@@ -508,7 +508,7 @@ dependencies = [
  "br-core-directory",
  "br-test-support",
  "br-util-nats-fabric",
- "br-util-postgres 0.1.1",
+ "br-util-postgres",
  "serde_json",
  "sqlx",
  "thiserror 2.0.18",
@@ -567,19 +567,6 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
-]
-
-[[package]]
-name = "br-util-postgres"
-version = "0.1.1"
-source = "git+https://github.com/BotResources/br-rust-common?tag=br-util-postgres%2Fv0.1.1#49a488782d450c2cd6acbdd8f2eb6bbadb1753af"
-dependencies = [
- "br-util-boot",
- "postgres-protocol",
- "sqlx",
- "thiserror 2.0.18",
- "tokio",
- "url",
 ]
 
 [[package]]
@@ -1098,9 +1085,9 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -2111,9 +2098,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkcs1"
@@ -2642,9 +2629,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.149"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83fc039473c5595ace860d8c4fafa220ff474b3fc6bfdb4293327f1a37e94d86"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -3505,9 +3492,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",
