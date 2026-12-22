@@ -104,16 +104,18 @@ a closed connection above the minimum is reopened only when there is demand.
 
 When the idle timeout does apply, the closing is not immediate: sqlx checks the
 pool once per period of 60 s, and a connection is usually closed one to two periods
-after its last use, sometimes later. sqlx closes the expired connections first and
-then reopens up to the minimum, so a quiet pool reconnects its 2 connections every
-few minutes. The minimum is an effort, not a guarantee: when the reopening fails
-(the server refuses the connection), the pool can fall to 0 and stays there until
-the next request opens a connection.
+after its last use, sometimes later. sqlx reopens up to the
+minimum after each connection that it closes, so a quiet pool reconnects its 2
+connections every few minutes. The minimum is an effort, not a guarantee: when the
+reopening fails (the server refuses the connection), the pool can fall to 0. The
+next request then opens only the connection it needs; sqlx goes back to the minimum
+after the next connection that it closes.
 
 Size the maximum for the service. A task that holds one connection and asks the
 same pool for a second one (a transaction open while another helper reads through
-the pool) needs spare room: when every connection is held by such a task, each
-one waits until the acquire timeout fails. A connection held for the life of the
+the pool) needs spare room: when every connection is held by such a task, none
+can go on until one gives its connection back, and a wait that reaches the acquire
+timeout fails. A connection held for the life of the
 process, such as a `PgListener`, permanently uses one of the maximum.
 
 | Thing | Why it is the way it is |
