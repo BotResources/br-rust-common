@@ -81,9 +81,51 @@ equals the host extracted from the URL, exactly:
 
 | Item | Role |
 |---|---|
-| `init_pool(url) -> PgPool` | Long-lived runtime pool (max 20, min 2 connections). Validates TLS before connecting. **Does not run migrations.** |
+| `init_pool(url) -> PgPool` | Long-lived runtime pool: at most 10 connections (override with `DATABASE_POOL_MAX_CONNECTIONS`), 2 kept open when possible, idle timeout 60 s, acquire timeout 8 s. Validates TLS before connecting. **Does not run migrations.** |
 | `init_migration_pool() -> PgPool` | Short-lived owner pool (max 2). Reads `DATABASE_URL_OWNER` (falls back to `DATABASE_URL`). Use to run migrations, then drop before creating the app pool. |
 | `validate_database_tls(url)` | Standalone TLS validator. `sslmode` is resolved by sqlx itself (single source of truth: `sslmode`/`ssl-mode` alias, case-insensitive, last value wins); the host is judged from the URL **authority** only (credentials, path, query and fragment never contribute to it), with the same URL parser as the driver but without the driver's absent-host defaults (`PGHOSTADDR`, `PGHOST`, a local socket directory, `localhost`); a DSN whose scheme is not `postgres`/`postgresql`, that cannot be parsed (by the URL parser or by sqlx itself, loopback hosts included), or whose authority has no explicit host is a `PostgresError::Config` before any trust decision, never loopback; IPv6 hosts compare in canonical lower-case form, `::1` for `[0:0:0:0:0:0:0:1]`; and a URL that overrides the target via a `host=`/`hostaddr=` query parameter is rejected outright (the validator cannot vouch for a host it does not judge). Loopback and `TRUSTED_NETWORK_HOSTS` entries (hosts on a trusted network segment, e.g. an intra-namespace CNPG database) are always allowed; every other remote host must carry `sslmode=require/verify-ca/verify-full` — unconditionally, with no escape hatch. Validation only — the bundled rustls backend is what lets such a connection actually complete. |
+
+### Pool sizing
+
+`init_pool` reads `DATABASE_POOL_MAX_CONNECTIONS` once, when it builds the pool.
+An absent variable gives 10. A value must be an integer from 2 to 1000, written
+with digits only, with no sign and no surrounding space; anything else, the empty
+string included, is a `PostgresError::Config` and no connection is opened. `init_migration_pool` does
+not read it.
+
+The idle timeout closes a connection only when **nothing used it** for 60 s. The
+pool hands out idle connections in turn (first in, first out), so steady traffic,
+even light background queries, touches every connection again before it expires,
+and the pool then keeps its size. As a rule of thumb, a pool of `n` connections
+shrinks only when the process runs fewer than about `n` queries or transactions
+per 60 s. The maximum is the only bound that always holds. The other way a busy
+pool loses surplus connections is the sqlx default maximum lifetime of 30 minutes:
+a closed connection above the minimum is reopened only when there is demand.
+
+When the idle timeout does apply, the closing is not immediate: sqlx checks the
+pool once per period of 60 s, and a connection is usually closed one to two periods
+after its last use, sometimes later. sqlx reopens up to the
+minimum after each connection that it closes, so a quiet pool reconnects its 2
+connections every few minutes. The minimum is an effort, not a guarantee: when the
+reopening fails (the server refuses the connection), the pool can fall to 0. The
+next request then opens only the connection it needs; sqlx goes back to the minimum
+after the next connection that it closes.
+
+Size the maximum for the service. A task that holds one connection and asks the
+same pool for a second one (a transaction open while another helper reads through
+the pool) needs spare room: when every connection is held by such a task, none
+can go on until one gives its connection back, and a wait that reaches the acquire
+timeout fails. A connection held for the life of the
+process, such as a `PgListener`, permanently uses one of the maximum.
+
+| Thing | Why it is the way it is |
+|---|---|
+| Maximum 10 by default | Many service processes usually share one Postgres server and its connection limit, so the per-process ceiling must stay small. |
+| Minimum 2 | A quiet service keeps a warm connection for the next request and one spare. |
+| Idle timeout 60 s | A pool that goes quiet after a burst gives its connections back in minutes, not after the sqlx default of 10 minutes. |
+| Largest accepted maximum 1000 | sqlx reserves memory for the maximum when it builds the pool, so a mistyped huge value would kill the process instead of giving an error. |
+| Acquire timeout 8 s | A starved pool fails the request with an error instead of hanging. |
+| Only the maximum is configurable | It is the number that depends on the service's concurrency. |
 
 ### Role provisioning
 
@@ -162,9 +204,10 @@ is carried as `sqlx::Error::Migrate`. No new error variant.
 
 ## Environment variables
 
-Every name is a constant of the crate that reads it — the ops contract the
-`br-rust-common-chart` chart renders and is gated against. This crate owns the two
-it reads on its own; `DATABASE_URL` is the service's (`br-util-boot`, whose
+Every name is a constant of the crate that reads it. This crate owns the three
+it reads on its own. The `br-rust-common-chart` chart renders and is gated against
+`DATABASE_URL_OWNER` and `TRUSTED_NETWORK_HOSTS`; it does not render
+`DATABASE_POOL_MAX_CONNECTIONS`, which a deployment sets itself. `DATABASE_URL` is the service's (`br-util-boot`, whose
 `BootEnv` reads it and whose constant this crate's migration-pool fallback
 uses).
 
@@ -172,6 +215,7 @@ uses).
 |---|---|---|
 | `DATABASE_URL` | `br_util_boot::env::DATABASE_URL` | App runtime pool URL: the service reads it (`BootEnv::database_url`) and passes it to `init_pool`. |
 | `DATABASE_URL_OWNER` | `br_util_postgres::env::DATABASE_URL_OWNER` | Migration pool URL (falls back to `DATABASE_URL`). |
+| `DATABASE_POOL_MAX_CONNECTIONS` | `br_util_postgres::env::DATABASE_POOL_MAX_CONNECTIONS` | Maximum size of the `init_pool` pool. Absent: 10. From 2 to 1000. See *Pool sizing*. |
 | `TRUSTED_NETWORK_HOSTS` | `br_util_postgres::env::TRUSTED_NETWORK_HOSTS` | Comma-separated hostnames on a trusted network segment, exempted from the remote-TLS requirement. Use to declare a DB host that the service reaches over plaintext because the segment is trusted — e.g. an intra-namespace CloudNativePG database behind a default-deny `NetworkPolicy`. A deliberate, per-host opt-out, not a blanket bypass — and the **only** way to reach a remote host without TLS. The legacy `TRUSTED_HOSTS` name is **no longer read** — use this name only. |
 
 ## Two-role startup recipe
@@ -205,18 +249,15 @@ tx.commit().await?;
 
 ### Wiring readiness (fail loud if the DB is unreachable)
 
-`init_pool` returning `Ok` does **not** prove the database is reachable: sqlx
-fills `min_connections` lazily, so the failure surfaces on the first query, not
-at init. To actually realize the fail-loud invariant, probe once after init and
-only then mark the service ready (with [`br-util-axum-readiness`](../br-util-axum-readiness)):
+`init_pool` connects before it returns: an unreachable database is a
+`PostgresError::Db`. Mark the service ready only after it, and after any check of
+your own (with [`br-util-axum-readiness`](../br-util-axum-readiness)):
 
 ```rust
 use br_util_axum_readiness::ReadinessHandle;
 
 let readiness = ReadinessHandle::not_ready("connecting to database");
 let pool = init_pool(boot.database_url.as_str()).await?; // boot: br_util_boot::BootEnv
-// Force a real connection — this is what `Ok` from `init_pool` did NOT do.
-sqlx::query("SELECT 1").execute(&pool).await?; // error here ⇒ stay not-ready
 readiness.set_ready();
 ```
 
@@ -224,9 +265,9 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-br-util-postgres = { git = "https://github.com/BotResources/br-rust-common", package = "br-util-postgres", tag = "br-util-postgres/v0.1.1", version = "0.1.1" }
+br-util-postgres = { git = "https://github.com/BotResources/br-rust-common", package = "br-util-postgres", tag = "br-util-postgres/v0.2.0", version = "0.2.0" }
 # with the migration-status helper:
-# br-util-postgres = { git = "...", package = "br-util-postgres", tag = "br-util-postgres/v0.1.1", version = "0.1.1", features = ["migrate"] }
+# br-util-postgres = { git = "...", package = "br-util-postgres", tag = "br-util-postgres/v0.2.0", version = "0.2.0", features = ["migrate"] }
 ```
 
 ## sqlx is part of the public contract

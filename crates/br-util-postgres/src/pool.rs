@@ -1,20 +1,17 @@
-use std::time::Duration;
-
 use sqlx::postgres::{PgPool, PgPoolOptions};
 
 use br_util_boot::env::DATABASE_URL;
 
 use crate::env::DATABASE_URL_OWNER;
 use crate::error::PostgresError;
+use crate::pool_settings::PoolSettings;
 use crate::tls::validate_database_tls;
 
 pub async fn init_pool(database_url: &str) -> Result<PgPool, PostgresError> {
     validate_database_tls(database_url)?;
 
-    PgPoolOptions::new()
-        .max_connections(20)
-        .min_connections(2)
-        .acquire_timeout(Duration::from_secs(8))
+    PoolSettings::resolve(|name| std::env::var(name))?
+        .options()
         .connect(database_url)
         .await
         .map_err(PostgresError::Db)
